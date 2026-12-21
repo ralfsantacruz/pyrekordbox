@@ -195,13 +195,13 @@ class Condition:
 
 
 def left_bitshift(x: int, nbit: int = 32) -> int:
-    """Left shifts an N bit integer with sign change."""
-    return int(x - 2**nbit)
+    """Converts an unsigned N bit integer to signed, as Rekordbox writes IDs."""
+    return int(x - 2**nbit) if x >= 2 ** (nbit - 1) else int(x)
 
 
 def right_bitshift(x: int, nbit: int = 32) -> int:
-    """Right shifts an N bit integer with sign change."""
-    return int(x + 2**nbit)
+    """Converts a signed N bit integer back to unsigned."""
+    return int(x % 2**nbit)
 
 
 def _get_condition_values(cond: Condition) -> Tuple[Any, Any]:
@@ -342,26 +342,12 @@ class SmartList:
                     comp = getattr(DjmdContent, colum_name).startswith(val_left)
                 elif cond.operator == Operator.ENDS_WITH:
                     comp = getattr(DjmdContent, colum_name).endswith(val_left)
-                elif cond.operator == Operator.IN_LAST:
-                    now = datetime.now()
-                    if cond.unit == "day":
-                        t0 = now - relativedelta(days=val_left)
-                        comp = getattr(DjmdContent, colum_name) > t0
-                    elif cond.unit == "month":
-                        t0 = now - relativedelta(months=val_left)
-                        comp = getattr(DjmdContent, colum_name).month > t0
-                    else:
+                elif cond.operator in (Operator.IN_LAST, Operator.NOT_IN_LAST):
+                    if cond.unit not in ("day", "month"):
                         raise ValueError(f"Unknown unit '{cond.unit}'")
-                elif cond.operator == Operator.NOT_IN_LAST:
-                    now = datetime.now()
-                    if cond.unit == "day":
-                        t0 = now - relativedelta(days=val_left)
-                        comp = getattr(DjmdContent, colum_name) < t0
-                    elif cond.unit == "month":
-                        t0 = now - relativedelta(months=val_left)
-                        comp = getattr(DjmdContent, colum_name).month < t0
-                    else:
-                        raise ValueError(f"Unknown unit '{cond.unit}'")
+                    t0 = datetime.now() - relativedelta(**{f"{cond.unit}s": val_left})
+                    column = getattr(DjmdContent, colum_name)
+                    comp = column > t0 if cond.operator == Operator.IN_LAST else column < t0
                 else:
                     raise ValueError(f"Unknown operator '{cond.operator}'")
                 comps.append(comp)
