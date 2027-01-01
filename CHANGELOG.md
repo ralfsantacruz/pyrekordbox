@@ -18,6 +18,8 @@
 - **db:** Accept empty dates and keep the seconds of dates without a fraction
 - **db:** Only return MySetting files from `get_mysetting_paths`
 - **anlz:** Fix `set_bpms` of the PQT2 tag, which had no effect
+- **anlz:** Read cue entries without a comment or color, and rebuild files with cues
+- **anlz:** Keep the PSSI tag of exported files masked when rebuilding them
 - **onelib:** Fix `add_content`, `add_content_from_db`, `add_my_tag` and the album and category
   name properties, which raised errors or returned the wrong data
 

@@ -10,13 +10,9 @@ from typing import Any, Iterator, List, Union
 from construct import Int16ub, Struct
 
 from . import structs
-from .tags import TAGS, AbstractAnlzTag, StructNotInitializedError, UnknownAnlzTag
+from .tags import TAGS, AbstractAnlzTag, StructNotInitializedError, UnknownAnlzTag, mask_pssi
 
 logger = logging.getLogger(__name__)
-
-XOR_MASK = bytearray.fromhex("CB E1 EE FA E5 EE AD EE E9 D2 E9 EB E1 E9 F3 E8 E9 F4 E1")
-# Equivalent seed: each byte of ASCII "Kanzen-niRikaishita" plus 0x80.
-# Exported version 1 tags start the mask at index ``version % len(XOR_MASK)``.
 
 
 class BuildFileLengthError(Exception):
@@ -114,6 +110,7 @@ class AnlzFile(abc.Mapping):  # type: ignore[type-arg]
             tag_struct = structs.AnlzTag.parse(tag_data)
             len_tag = tag_struct.len_tag
 
+            masked = False
             if tag_type == "PSSI":
                 # The version that rekordbox 6 *exports* is garbled with an XOR mask.
                 # Determine if the tag is garbled by checking the initial (masked) mood value.
@@ -128,20 +125,8 @@ class AnlzFile(abc.Mapping):  # type: ignore[type-arg]
                     logger.debug("PSSI is not garbled!")
                 else:
                     logger.debug("PSSI is garbled! (raw_mood=%s)", mood)
-                    len_entries = Int16ub.parse(tag_data[16:18])
-                    version = Int16ub.parse(tag_data[12:14])
-                    mask_start = version % len(XOR_MASK)
-
-                    # Copy only this tag's data so we don't mutate the remainder of file slice
-                    mutable_tag_data = bytearray(tag_data[:len_tag])
-
-                    for x in range(len(mutable_tag_data) - 18):
-                        mask = XOR_MASK[(x + mask_start) % len(XOR_MASK)] + len_entries
-                        if mask > 255:
-                            mask -= 256
-                        mutable_tag_data[18 + x] ^= mask
-
-                    tag_data = bytes(mutable_tag_data)
+                    tag_data = mask_pssi(tag_data[:len_tag])
+                    masked = True
 
             try:
                 handler = TAGS[tag_type]
@@ -152,6 +137,7 @@ class AnlzFile(abc.Mapping):  # type: ignore[type-arg]
 
             # Parse the struct
             tag = handler(tag_data)
+            tag.masked = masked
             if tag.struct is None:
                 raise StructNotInitializedError()
             tags.append(tag)

@@ -12,7 +12,7 @@ References
 
 from construct import Int8ub, Int16ub, Int32ub, Int64ub, PaddedString, Int32sb, StopIf
 from construct import Const, Array, Padding, Bytes
-from construct import Default, Enum, GreedyRange, Struct, Switch, this
+from construct import Default, Enum, GreedyRange, If, Struct, Switch, this
 
 
 # -- Beat Grid Tag (PQTZ) --------------------------------------------------------------
@@ -65,20 +65,20 @@ AnlzCuePointStatus = Enum(Int32ub, disabled=0, enabled=4)
 AnlzTagCueObjectType = Enum(Int32ub, memory=0, hotcue=1)
 
 AnlzCuePoint = Struct(
-    "type" / Const("PCPT", PaddedString(4, encoding="ascii")),
+    "tag" / Const("PCPT", PaddedString(4, encoding="ascii")),
     "len_header" / Int32ub,
     "len_entry" / Int32ub,
     "hot_cue" / Int32ub,  # 0 for memory
     "status" / AnlzCuePointStatus,
-    "u1" / Const(0x10000, Int32ub),
+    "u1" / Default(Int32ub, 0x10000),  # 0 in some exported files
     "order_first" / Int16ub,  # 0xffff for first cue, 0,1,3 for next
     "order_last" / Int16ub,  # 1,2,3 for first, second, third cue, 0xffff for last
     "type" / AnlzCuePointType,
-    Padding(1),
+    "unknown1" / Default(Bytes(1), bytes(1)),
     "u2" / Const(1000, Int16ub),
     "time" / Int32ub,
-    "loop_time" / Default(Int32ub, -1),
-    Padding(16),
+    "loop_time" / Default(Int32ub, 0xFFFFFFFF),
+    "unknown2" / Default(Bytes(16), bytes(16)),
 )
 
 # len_header: 24
@@ -93,26 +93,36 @@ PCOB = Struct(
 
 # Extended (nxs2) Cue List Tag (PCO2)
 
+
+def _len_after_comment(ctx):  # type: ignore[no-untyped-def]
+    """Length of the part of a PCP2 entry after the comment. Short entries have none."""
+    return max(0, ctx.len_entry - 44 - (ctx.len_comment or 0))
+
+
+def _has_color(ctx):  # type: ignore[no-untyped-def]
+    return _len_after_comment(ctx) >= 4
+
+
 AnlzCuePoint2 = Struct(
-    "type" / Const("PCP2", PaddedString(4, encoding="ascii")),
+    "tag" / Const("PCP2", PaddedString(4, encoding="ascii")),
     "len_header" / Int32ub,
     "len_entry" / Int32ub,
     "hot_cue" / Int32ub,  # 0 for memory
     "type" / Int8ub,  # spotted: 0x010003e8 0x020003e8
-    Padding(3),
+    "unknown1" / Default(Bytes(3), bytes(3)),
     "time" / Int32ub,
-    "loop_time" / Default(Int32ub, -1),
+    "loop_time" / Default(Int32ub, 0xFFFFFFFF),
     "color_id" / Int8ub,
-    Padding(7),
+    "unknown2" / Default(Bytes(7), bytes(7)),
     "loop_enumerator" / Int16ub,
     "loop_denominator" / Int16ub,
-    "len_comment" / Int32ub,
-    "comment" / PaddedString(this.len_comment, encoding="utf-16-be"),
-    "color_code" / Int8ub,
-    "color_red" / Int8ub,
-    "color_green" / Int8ub,
-    "color_blue" / Int8ub,
-    Padding(this.len_entry - 48 - this.len_comment),
+    "len_comment" / If(this.len_entry >= 44, Int32ub),
+    "comment" / If(this.len_entry >= 44, PaddedString(this.len_comment, encoding="utf-16-be")),
+    "color_code" / If(_has_color, Int8ub),
+    "color_red" / If(_has_color, Int8ub),
+    "color_green" / If(_has_color, Int8ub),
+    "color_blue" / If(_has_color, Int8ub),
+    "unknown3" / Bytes(lambda ctx: _len_after_comment(ctx) - 4 * _has_color(ctx)),
 )
 
 # len_header: 20

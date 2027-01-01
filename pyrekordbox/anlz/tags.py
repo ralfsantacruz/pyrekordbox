@@ -9,7 +9,7 @@ from typing import Any, List, Sequence, Tuple, Union
 
 import numpy as np
 import numpy.typing as npt
-from construct import Struct
+from construct import Int16ub, Struct
 from construct.lib.containers import Container
 
 from ..utils import to_posix_path
@@ -33,6 +33,21 @@ class BuildTagLengthError(Exception):
         )
 
 
+XOR_MASK = bytearray.fromhex("CB E1 EE FA E5 EE AD EE E9 D2 E9 EB E1 E9 F3 E8 E9 F4 E1")
+# Equivalent seed: each byte of ASCII "Kanzen-niRikaishita" plus 0x80.
+# Exported version 1 tags start the mask at index ``version % len(XOR_MASK)``.
+
+
+def mask_pssi(data: bytes) -> bytes:
+    """Masks a plain PSSI tag, or unmasks a masked one, as XOR is its own inverse."""
+    version = Int16ub.parse(data[12:14])
+    len_entries = Int16ub.parse(data[16:18])
+    masked = bytearray(data)
+    for i in range(18, len(data)):
+        masked[i] ^= (XOR_MASK[(i - 18 + version) % len(XOR_MASK)] + len_entries) & 0xFF
+    return bytes(masked)
+
+
 class AbstractAnlzTag(ABC):
     """Abstract base class for struct handlers of Rekordbox analysis files."""
 
@@ -43,6 +58,7 @@ class AbstractAnlzTag(ABC):
 
     def __init__(self, tag_data: bytes) -> None:
         self.struct: Union[Struct, None] = None
+        self.masked = False  # Rekordbox masks the PSSI tag of exported files
         if tag_data is not None:
             self.parse(tag_data)
 
@@ -92,7 +108,7 @@ class AbstractAnlzTag(ABC):
         len_data = len(data)
         if len_data != self.struct.len_tag:
             raise BuildTagLengthError(self.struct, len_data)
-        return data
+        return mask_pssi(data) if self.masked else data
 
     def get(self) -> Container:
         if self.struct is None:

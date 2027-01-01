@@ -488,3 +488,54 @@ def test_pssi_ungarbles_version_1_with_shifted_mask():
     assert tag_obj.content.version == 1
     assert tag_obj.content.mood == 3
     assert tag_obj.content.entries[0].beat == 16
+
+
+def _pcp2_entry(tail: bytes, len_entry: int) -> bytes:
+    """An extended cue entry: a header of 40 bytes, then the comment and the color."""
+    header = struct.pack(">4sIIIB", b"PCP2", 16, len_entry, 0, 1) + b"\x00\x03\xe8"
+    return header + struct.pack(">IIB7sHH", 359, 0xFFFFFFFF, 2, b"\x01" + bytes(6), 0, 0) + tail
+
+
+def _pcpt_entry(u1: int) -> bytes:
+    entry = struct.pack(">4sIIIIIHH", b"PCPT", 28, 56, 1, 4, u1, 0xFFFF, 1)
+    return entry + struct.pack(">BBHII", 1, 0, 1000, 359, 0xFFFFFFFF) + b"\x01" + bytes(15)
+
+
+@pytest.mark.parametrize(
+    "tail, comment, color",
+    [
+        (b"", None, None),
+        (struct.pack(">I", 0), "", None),
+        (struct.pack(">I", 6) + "ab\0".encode("utf-16-be"), "ab", None),
+        (struct.pack(">I", 0) + bytes([1, 255, 0, 9]) + bytes(40), "", 255),
+        (struct.pack(">I", 6) + "ab\0".encode("utf-16-be") + bytes([1, 255, 0, 9]), "ab", 255),
+    ],
+)
+def test_pco2_entries_round_trip(tail, comment, color):
+    entry = _pcp2_entry(tail, 40 + len(tail))
+    content = struct.pack(">IHH", 0, 2, 0) + 2 * entry
+    data = _build_file(b"PCO2" + struct.pack(">II", 20, 12 + len(content)) + content)
+
+    file = anlz.AnlzFile.parse(data)
+    cues = file.get_tag("PCO2").content.entries
+    assert [(cue.time, cue.comment, cue.color_red) for cue in cues] == 2 * [(359, comment, color)]
+    assert file.build() == data
+
+
+@pytest.mark.parametrize("u1", [0x10000, 0])
+def test_pcob_entries_round_trip(u1):
+    content = struct.pack(">IHHI", 1, 0, 1, 0) + _pcpt_entry(u1)
+    data = _build_file(b"PCOB" + struct.pack(">II", 24, 12 + len(content)) + content)
+
+    file = anlz.AnlzFile.parse(data)
+    assert file.get_tag("PCOB").content.entries[0].time == 359
+    assert file.build() == data
+
+
+@pytest.mark.parametrize("masked", [True, False])
+def test_pssi_round_trip_keeps_mask(masked):
+    tag = _build_pssi(1, mood=1)
+    data = _build_file(_garble_pssi(tag, version=1, n_entries=1) if masked else tag)
+    file = anlz.AnlzFile.parse(data)
+    assert file.get_tag("PSSI").content.mood == 1
+    assert file.build() == data
