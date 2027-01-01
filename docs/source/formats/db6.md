@@ -1225,6 +1225,34 @@ table in Rekordbox.
 
 ```
 
+### Tables added in Rekordbox 7.3
+
+Databases last opened by an older version do not have these tables.
+
+```{eval-rst}
+.. list-table:: Rekordbox 7.3 tables
+   :widths: 1 2
+   :header-rows: 1
+
+   * - Table
+     - Description
+   * - `djmdTrashContent`
+     - Deleted tracks, with the columns of `djmdContent`
+   * - `djmdTrashPlaylist`
+     - Deleted playlists, with the columns of `djmdPlaylist`
+   * - `djmdTrashSongPlaylist`
+     - Contents of deleted playlists, with the columns of `djmdSongPlaylist`
+   * - `djmdCloudExportPlaylist`
+     - Cloud Export playlists, with the columns of `djmdPlaylist`
+   * - `djmdCloudExportSongPlaylist`
+     - Contents of Cloud Export playlists (`CloudExportPlaylistID`, `ContentID`, `TrackNo`)
+   * - `djmdCloudFilterPlaylist`
+     - Playlists in the CloudDirectPlay filter (`PlaylistUUID`, `Seq`, `ParentID`)
+   * - `djmdSongRequestList`
+     - Tracks of the request list (`ContentID`, `TrackNo`)
+
+```
+
 ## References
 
 [^cite_ref6]: Technical inspection of Rekordbox 6 and its new internals.  Christiaan Maks. 2020.

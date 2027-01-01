@@ -9,17 +9,19 @@ import re
 import struct
 from datetime import datetime, timezone
 from enum import IntEnum
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Type
 
 import numpy as np
 from sqlalchemy import (
     VARCHAR,
     BigInteger,
+    Column,
     Dialect,
     Float,
     ForeignKey,
     Integer,
     SmallInteger,
+    Table,
     Text,
     TypeDecorator,
 )
@@ -72,6 +74,13 @@ __all__ = [
     "ImageFile",
     "SettingFile",
     "UuidIDMap",
+    "DjmdCloudExportPlaylist",
+    "DjmdCloudExportSongPlaylist",
+    "DjmdCloudFilterPlaylist",
+    "DjmdSongRequestList",
+    "DjmdTrashContent",
+    "DjmdTrashPlaylist",
+    "DjmdTrashSongPlaylist",
     "FileType",
 ]
 
@@ -114,16 +123,22 @@ TABLES = [
     "ImageFile",
     "SettingFile",
     "UuidIDMap",
+    "DjmdCloudExportPlaylist",
+    "DjmdCloudExportSongPlaylist",
+    "DjmdCloudFilterPlaylist",
+    "DjmdSongRequestList",
+    "DjmdTrashContent",
+    "DjmdTrashPlaylist",
+    "DjmdTrashSongPlaylist",
 ]
 
 
 def datetime_to_str(value: datetime) -> str:
     # Convert to UTC timezone string
-    s = value.astimezone(timezone.utc).isoformat().replace("T", " ")
-    # Get the timezone info (last 6 characters of the string)
-    tzinfo = s[-6:]
-    s = s[:-9] + " " + tzinfo
-    return s
+    # Without the timespec, isoformat leaves out the milliseconds if they are zero
+    s = value.astimezone(timezone.utc).isoformat(" ", timespec="milliseconds")
+    # Separate the timezone info (last 6 characters of the string)
+    return s[:-6] + " " + s[-6:]
 
 
 def string_to_datetime(value: str) -> Optional[datetime]:
@@ -165,8 +180,8 @@ class DateTime(TypeDecorator):  # type: ignore[type-arg]
     impl = Text
     cache_ok = True
 
-    def process_bind_param(self, value: datetime, dialect: Dialect) -> str:  # type: ignore[override]
-        return datetime_to_str(value)
+    def process_bind_param(self, value: Optional[datetime], dialect: Dialect) -> Optional[str]:
+        return None if value is None else datetime_to_str(value)
 
     def process_result_value(self, value: str, dialect: Dialect) -> Optional[datetime]:  # type: ignore[override]
         if value:
@@ -196,6 +211,9 @@ class FileType(IntEnum):
     AIF = 12
     # Video containers other than .mp4 (.avi, .m4v, .mov, .mpg)
     VIDEO = 16
+    # Streaming tracks, which have a catalog path instead of a file
+    BEATPORT = 20
+    BEATSOURCE = 21
 
 
 # -- Base- and Mixin classes -----------------------------------------------------------
@@ -1656,3 +1674,119 @@ class UuidIDMap(Base, StatsFull):
     """The UUID of the mapping."""
     CurrentID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
     """The ID of the mapping."""
+
+
+# -- Tables added in Rekordbox 7.3 -----------------------------------------------------
+# Databases last opened by an older version do not have them.
+
+
+class DjmdCloudExportPlaylist(Base, StatsFull):
+    """Table for storing the playlists of the Cloud Export feature.
+
+    See Also
+    --------
+    :class:`DjmdCloudExportSongPlaylist`: Table for storing the playlist contents.
+    """
+
+    __tablename__ = "djmdCloudExportPlaylist"
+
+    ID: Mapped[str] = mapped_column(VARCHAR(255), primary_key=True)
+    """The ID (primary key) of the table entry."""
+    Seq: Mapped[int] = mapped_column(Integer, default=None)
+    """The sequence of the playlist (for ordering)."""
+    Name: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The name of the playlist."""
+    ImagePath: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The path to the image of the playlist."""
+    Attribute: Mapped[int] = mapped_column(Integer, default=None)
+    """The attribute of the playlist."""
+    ParentID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The ID of the parent playlist (:class:`DjmdCloudExportPlaylist`)."""
+    SmartList: Mapped[str] = mapped_column(Text, default=None)
+    """The smart list settings of the playlist."""
+
+
+class DjmdCloudExportSongPlaylist(Base, StatsFull):
+    """Table for storing the contents of Cloud Export playlists.
+
+    See Also
+    --------
+    :class:`DjmdCloudExportPlaylist`: Table for storing the playlists.
+    """
+
+    __tablename__ = "djmdCloudExportSongPlaylist"
+
+    ID: Mapped[str] = mapped_column(VARCHAR(255), primary_key=True)
+    """The ID (primary key) of the table entry."""
+    CloudExportPlaylistID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The ID of the playlist this item is in (:class:`DjmdCloudExportPlaylist`)."""
+    ContentID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The ID of the content this item belongs to (:class:`DjmdContent`)."""
+    TrackNo: Mapped[int] = mapped_column(Integer, default=None)
+    """The track number of the playlist item (for ordering)."""
+
+
+class DjmdCloudFilterPlaylist(Base, StatsFull):
+    """Table for storing the playlists selected in the CloudDirectPlay playlist filter."""
+
+    __tablename__ = "djmdCloudFilterPlaylist"
+
+    ID: Mapped[str] = mapped_column(VARCHAR(255), primary_key=True)
+    """The ID (primary key) of the table entry."""
+    PlaylistUUID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The UUID of the playlist (:class:`DjmdPlaylist`)."""
+    Seq: Mapped[int] = mapped_column(Integer, default=None)
+    """The sequence of the playlist (for ordering)."""
+    ParentID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The ID of the parent entry."""
+
+
+class DjmdSongRequestList(Base, StatsFull):
+    """Table for storing the tracks of the request list."""
+
+    __tablename__ = "djmdSongRequestList"
+
+    ID: Mapped[str] = mapped_column(VARCHAR(255), primary_key=True)
+    """The ID (primary key) of the table entry."""
+    ContentID: Mapped[str] = mapped_column(VARCHAR(255), default=None)
+    """The ID of the content this item belongs to (:class:`DjmdContent`)."""
+    TrackNo: Mapped[int] = mapped_column(Integer, default=None)
+    """The track number of the list item (for ordering)."""
+
+
+def _trash_table(source: Type[Base], name: str) -> Table:
+    """Build a trash table, which has the columns of its source but no foreign keys."""
+    columns = [
+        Column(
+            column.name,
+            column.type,
+            primary_key=column.primary_key,
+            nullable=column.nullable,
+        )
+        for column in source.__table__.columns
+    ]
+    return Table(name, Base.metadata, *columns)
+
+
+class DjmdTrashContent(Base):
+    """Table for storing deleted tracks, with the columns of :class:`DjmdContent`."""
+
+    __tablename__ = "djmdTrashContent"
+    __table__ = _trash_table(DjmdContent, __tablename__)
+
+
+class DjmdTrashPlaylist(Base):
+    """Table for storing deleted playlists, with the columns of :class:`DjmdPlaylist`."""
+
+    __tablename__ = "djmdTrashPlaylist"
+    __table__ = _trash_table(DjmdPlaylist, __tablename__)
+
+
+class DjmdTrashSongPlaylist(Base):
+    """Table for storing the contents of deleted playlists.
+
+    It has the columns of :class:`DjmdSongPlaylist`.
+    """
+
+    __tablename__ = "djmdTrashSongPlaylist"
+    __table__ = _trash_table(DjmdSongPlaylist, __tablename__)

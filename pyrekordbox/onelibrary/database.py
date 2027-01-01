@@ -53,6 +53,14 @@ PLAYLIST_ID = "playlist_id"
 SORT_ID = "sort_id"
 
 
+def _parse_release_date(value: Optional[str]) -> Optional[datetime.datetime]:
+    """Parses the release date of a DjmdContent, which can be empty or only a year."""
+    try:
+        return datetime.datetime.fromisoformat(value or "").replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
 def _rename_id(kwargs: Dict[str, Any], name: str) -> Dict[str, Any]:
     """Renames the 'id' key to the corresponding id column name."""
     if "id" in kwargs:
@@ -638,14 +646,14 @@ class OneLibrary:
             djComment=djmd_content.Commnt,
             rating=djmd_content.Rating,
             releaseYear=djmd_content.ReleaseYear,
-            releaseDate=djmd_content.ReleaseDate,
+            releaseDate=_parse_release_date(djmd_content.ReleaseDate),
             dateAdded=djmd_content.created_at,
             isrc=djmd_content.ISRC,
-            isHotCueAutoLoadOn=djmd_content.HotCueAutoLoad,
+            isHotCueAutoLoadOn=int(djmd_content.HotCueAutoLoad == "on"),
             isKuvoDeliverStatusOn=None,
             kuvoDeliveryComment=None,
-            masterDbId=int(djmd_content.ID),
-            masterContentId=None,
+            masterDbId=int(djmd_content.MasterDBID),
+            masterContentId=int(djmd_content.ID),
             analysedBits=None,
             contentLink=djmd_content.ContentLink,
         )
@@ -775,7 +783,7 @@ class OneLibrary:
         """
         if seq is None:
             # If no sequence is provided, set it to the next available sequence number
-            seq = self.get_my_tag(parent_id=parent_id).count() + 1
+            seq = self.get_my_tag(myTag_id_parent=parent_id).count() + 1
 
         my_tag = models.MyTag(
             name=name,

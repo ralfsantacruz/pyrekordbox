@@ -171,6 +171,11 @@ def test_string_to_datetime(s):
     assert dt.tzinfo is None
 
 
+def test_datetime_without_fraction_round_trip():
+    value = datetime(2026, 12, 31, 12, 30, 45)
+    assert string_to_datetime(datetime_to_str(value)) == value
+
+
 @mark.parametrize("value", [0, None, 12345])
 def test_string_to_datetime_returns_none_for_non_string_input(value):
     # Rekordbox 6 has been observed to store integer 0 in DateTime columns
@@ -1612,7 +1617,7 @@ def test_copy_unlocked():
 
     db2 = MasterDatabase(UNLOCKED_OUT, unlock=False)
     # Check everything got copied
-    for name in models.TABLES:
+    for name in db.to_dict():
         table = getattr(models, name)
         for row in db.query(table):
             data = row.to_dict()
@@ -1624,6 +1629,91 @@ def test_copy_unlocked():
                 query = db2.query(table).filter_by(ID=row.ID)
             data2 = query.one().to_dict()
             assert data == data2
+
+
+# The SQL Rekordbox 7.3 creates its trash playlist tables with
+TRASH_STATS = """
+    UUID VARCHAR(255) DEFAULT NULL, rb_data_status INTEGER DEFAULT 0,
+    rb_local_data_status INTEGER DEFAULT 0, rb_local_deleted TINYINT(1) DEFAULT 0,
+    rb_local_synced TINYINT(1) DEFAULT 0, usn BIGINT DEFAULT NULL,
+    rb_local_usn BIGINT DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL"""
+TRASH_SQL = [
+    f"""CREATE TABLE djmdTrashPlaylist (
+    ID VARCHAR(255) PRIMARY KEY, Seq INTEGER DEFAULT NULL, Name VARCHAR(255) DEFAULT NULL,
+    ImagePath VARCHAR(255) DEFAULT NULL, Attribute INTEGER DEFAULT NULL,
+    ParentID VARCHAR(255) DEFAULT NULL, SmartList TEXT DEFAULT NULL, {TRASH_STATS})""",
+    f"""CREATE TABLE djmdTrashSongPlaylist (
+    ID VARCHAR(255) PRIMARY KEY, PlaylistID VARCHAR(255) DEFAULT NULL,
+    ContentID VARCHAR(255) DEFAULT NULL, TrackNo INTEGER DEFAULT NULL, {TRASH_STATS})""",
+]
+GETTERS_73 = [
+    ("get_cloud_export_playlist", models.DjmdCloudExportPlaylist),
+    ("get_cloud_export_playlist_songs", models.DjmdCloudExportSongPlaylist),
+    ("get_cloud_filter_playlist", models.DjmdCloudFilterPlaylist),
+    ("get_request_list_songs", models.DjmdSongRequestList),
+    ("get_trash_content", models.DjmdTrashContent),
+    ("get_trash_playlist", models.DjmdTrashPlaylist),
+    ("get_trash_playlist_songs", models.DjmdTrashSongPlaylist),
+]
+
+
+@pytest.fixture
+def db73(db):
+    """Return a database with the tables Rekordbox 7.3 adds."""
+    for statement in TRASH_SQL:
+        db.session.execute(text(statement))
+    db.session.commit()
+    models.Base.metadata.create_all(db.engine)
+    return db
+
+
+@mark.parametrize("name,cls", GETTERS_73)
+def test_getter_rekordbox_73(db73, name, cls):
+    # Writing every column fails if the model has one the table does not
+    values = {column: "1" for column in cls.columns()}
+    values["created_at"] = values["updated_at"] = datetime.now()
+    db73.session.add(cls(**values))
+    db73.session.commit()
+
+    assert getattr(db73, name)().one().to_dict()["UUID"] == "1"
+    assert isinstance(getattr(db73, name)(ID="1"), cls)
+    assert [row["ID"] for row in db73.to_dict()[cls.__name__]] == ["1"]
+
+
+def test_to_dict_without_rekordbox_73_tables():
+    assert not {cls.__name__ for _, cls in GETTERS_73} & set(DB.to_dict())
+
+
+def test_delete_playlist_missing_in_xml(db):
+    playlist = db.create_playlist("not in the XML file")
+    db.playlist_xml.remove(playlist.ID)
+    db.flush()
+    db.delete_playlist(playlist)
+    assert db.get_playlist(ID=playlist.ID) is None
+    assert db.registry.__enabled__
+
+
+def test_rollback_restores_playlist_xml(db):
+    playlist = db.create_playlist("kept")
+    db.commit()
+    db.delete_playlist(playlist)
+    db.create_playlist("dropped")
+    db.rollback()
+    db.commit()
+    xml_ids = {int(attribs["Id"], 16) for attribs in db.playlist_xml.get_playlists()}
+    assert int(playlist.ID) in xml_ids
+    assert not db.playlist_xml.modified
+    assert db.get_playlist(Name="dropped").count() == 0
+
+
+def test_mysetting_paths_skips_other_files(db):
+    now = datetime.now()
+    for id_, path in (("1", "/MYSETTING.DAT"), ("2", "/cue_personal_trend.json")):
+        db.session.add(models.SettingFile(ID=id_, Path=path, created_at=now, updated_at=now))
+    db.flush()
+    names = [path.name for path in db.get_mysetting_paths()]
+    assert "MYSETTING.DAT" in names
+    assert "cue_personal_trend.json" not in names
 
 
 @pytest.fixture

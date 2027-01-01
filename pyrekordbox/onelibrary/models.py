@@ -74,11 +74,10 @@ class FileType(IntEnum):
 
 def datetime_to_str(value: datetime) -> str:
     # Convert to UTC timezone string
-    s = value.astimezone(timezone.utc).isoformat().replace("T", " ")
-    # Get the timezone info (last 6 characters of the string)
-    tzinfo = s[-6:]
-    s = s[:-9] + " " + tzinfo
-    return s
+    # Without the timespec, isoformat leaves out the milliseconds if they are zero
+    s = value.astimezone(timezone.utc).isoformat(" ", timespec="milliseconds")
+    # Separate the timezone info (last 6 characters of the string)
+    return s[:-6] + " " + s[-6:]
 
 
 def string_to_datetime(value: str) -> datetime:
@@ -114,8 +113,8 @@ class DateTime(TypeDecorator):  # type: ignore[type-arg]
     impl = Text
     cache_ok = True
 
-    def process_bind_param(self, value: datetime, dialect: Dialect) -> str:  # type: ignore[override]
-        return datetime_to_str(value)
+    def process_bind_param(self, value: Optional[datetime], dialect: Dialect) -> Optional[str]:
+        return None if value is None else datetime_to_str(value)
 
     def process_result_value(self, value: str, dialect: Dialect) -> Optional[datetime]:  # type: ignore[override]
         if value:
@@ -220,12 +219,12 @@ class Album(Base):
 
     artist = relationship("Artist")
     """The artist entry of the artist of this album (links to :class:`Artist`)."""
-    artist_name = association_proxy("AlbumArtist", "name")
+    artist_name = association_proxy("artist", "name")
     """The name of the album artist (:class:`Artist`)."""
 
     image = relationship("Image")
     """The image of this album (links to :class:`Image`)."""
-    image_path = association_proxy("Image", "path")
+    image_path = association_proxy("image", "path")
     """The path of the album Image (:class:`Image`)"""
 
     def __repr__(self) -> str:
@@ -268,7 +267,7 @@ class Category(Base):
 
     menuItem = relationship("MenuItem")
     """The menu item of the category. (links to :class:`MenuItem`)."""
-    menuItem_name = association_proxy("AlbumArtist", "name")
+    menuItem_name = association_proxy("menuItem", "name")
     """The name of the menu item of the category. (:class:`MenuItem`)."""
 
     def __repr__(self) -> str:
@@ -835,7 +834,11 @@ class PlaylistContent(Base):
 
 
 class Property(Base):
-    """Table for storing the property data of the OneLibrary contents."""
+    """Table for storing the property data of the OneLibrary contents.
+
+    Rekordbox 7.3 adds the columns ``appName`` and ``appVersion``. They are not mapped,
+    because queries would then fail on devices exported by older versions.
+    """
 
     __tablename__ = "property"
 

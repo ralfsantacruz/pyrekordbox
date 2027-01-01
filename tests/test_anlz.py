@@ -224,6 +224,16 @@ def test_pqtz_tag_set_bpms():
     assert_equal(tag.get_bpms(), bpms)
 
 
+def test_pqt2_tag_set_bpms():
+    file = anlz.AnlzFile.parse_file(ANLZ_FILES[0]["EXT"])
+    tag = file.get_tag("PQT2")
+
+    bpms = [99.0, 98.0]
+    tag.set_bpms(bpms)
+    assert_equal(tag.get_bpms(), bpms)
+    assert_equal(anlz.AnlzFile.parse(file.build()).get_tag("PQT2").get_bpms(), bpms)
+
+
 def test_pqtz_tag_set_times():
     paths = ANLZ_FILES[0]
     file = anlz.AnlzFile.parse_file(paths["DAT"])

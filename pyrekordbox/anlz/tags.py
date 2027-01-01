@@ -310,7 +310,7 @@ class PQT2AnlzTag(AbstractAnlzTag):
 
     def set_bpms(self, bpms: Sequence[float]) -> None:
         for i, bpm in enumerate(bpms):
-            self.content.bpm[i].bpm = int(bpm * 100)
+            self.content.bpm[i].tempo = int(bpm * 100)
 
     def set_times(self, times: Sequence[float]) -> None:
         for i, t in enumerate(times):

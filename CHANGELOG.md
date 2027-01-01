@@ -1,6 +1,27 @@
 # What's New
 
 
+<a name="unreleased"></a>
+## Unreleased
+
+### New Features
+
+- **db:** **Support the tables Rekordbox 7.3 adds**  
+  Trash, Cloud Export, CloudDirectPlay filter and request list tables have models and getters.
+  `to_dict` and `to_json` skip them for databases of older versions.
+- **db:** **Add the Beatport and Beatsource FileType codes**
+
+### Improvements/Bug Fixes
+
+- **db:** Discard pending `masterPlaylists6.xml` changes on rollback
+- **db:** Delete playlists that are missing in `masterPlaylists6.xml`
+- **db:** Accept empty dates and keep the seconds of dates without a fraction
+- **db:** Only return MySetting files from `get_mysetting_paths`
+- **anlz:** Fix `set_bpms` of the PQT2 tag, which had no effect
+- **onelib:** Fix `add_content`, `add_content_from_db`, `add_my_tag` and the album and category
+  name properties, which raised errors or returned the wrong data
+
+
 <a name="v0.5.0"></a>
 ## [v0.5.0] - 2026-10-14
 

@@ -10,13 +10,14 @@ from types import TracebackType
 from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
 from uuid import uuid4
 
-from sqlalchemy import MetaData, create_engine, event, or_, select
+from sqlalchemy import MetaData, create_engine, event, inspect, or_, select
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Query, Session
 from sqlalchemy.sql.sqltypes import DateTime, String
 
 from ..anlz import AnlzFile, get_anlz_paths, read_anlz_files  # type: ignore[attr-defined]
 from ..config import get_config
+from ..mysettings.file import FILES as MYSETTING_FILES
 from ..utils import deobfuscate, get_rekordbox_pid, path_variants, to_posix_path, warn_deprecated
 from . import models
 from .aux_files import MasterPlaylistXml
@@ -473,6 +474,9 @@ class MasterDatabase:
             raise SessionNotInitializedError()
         self.session.rollback()
         self.registry.clear_buffer()
+        # Drop the playlist changes too, or the next commit would save them
+        if self.playlist_xml is not None and self.playlist_xml.modified:
+            self.playlist_xml = MasterPlaylistXml(self.playlist_xml.path)
 
     # -- Table queries -----------------------------------------------------------------
 
@@ -778,6 +782,41 @@ class MasterDatabase:
     def get_uuid_map(self, **kwargs: Any) -> Any:
         """Creates a filtered query for the ``UuidIDMap`` table."""
         query = self.query(models.UuidIDMap).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_cloud_export_playlist(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdCloudExportPlaylist`` table (7.3+)."""
+        query = self.query(models.DjmdCloudExportPlaylist).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_cloud_export_playlist_songs(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdCloudExportSongPlaylist`` table (7.3+)."""
+        query = self.query(models.DjmdCloudExportSongPlaylist).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_cloud_filter_playlist(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdCloudFilterPlaylist`` table (7.3+)."""
+        query = self.query(models.DjmdCloudFilterPlaylist).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_request_list_songs(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdSongRequestList`` table (7.3+)."""
+        query = self.query(models.DjmdSongRequestList).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_trash_content(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdTrashContent`` table (7.3+)."""
+        query = self.query(models.DjmdTrashContent).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_trash_playlist(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdTrashPlaylist`` table (7.3+)."""
+        query = self.query(models.DjmdTrashPlaylist).filter_by(**kwargs)
+        return _parse_query_result(query, kwargs)
+
+    def get_trash_playlist_songs(self, **kwargs: Any) -> Any:
+        """Creates a filtered query for the ``DjmdTrashSongPlaylist`` table (7.3+)."""
+        query = self.query(models.DjmdTrashSongPlaylist).filter_by(**kwargs)
         return _parse_query_result(query, kwargs)
 
     # -- Database updates --------------------------------------------------------------
@@ -1424,7 +1463,9 @@ class MasterDatabase:
         # Remove playlist from masterPlaylists6.xml
         if self.playlist_xml is not None:
             for pid in child_ids:
-                self.playlist_xml.remove(pid)
+                # Rekordbox does not list every playlist in the file
+                if self.playlist_xml.get(pid) is not None:
+                    self.playlist_xml.remove(pid)
 
         # Remove playlist from database
         self.delete(plist)
@@ -2004,6 +2045,9 @@ class MasterDatabase:
         """
         paths: List[Path] = list()
         for item in self.get_setting_file():
+            # The table also lists other files, for example cue_personal_trend.json
+            if to_posix_path(item.Path).rsplit("/", 1)[-1] not in MYSETTING_FILES:
+                continue
             paths.append(self._db_dir / item.Path.lstrip("/\\"))
         return paths
 
@@ -2305,12 +2349,14 @@ class MasterDatabase:
             a list of dicts.
         """
         data = dict()
+        existing = set(inspect(self.engine).get_table_names())
         for table_name in models.TABLES:
-            if table_name.startswith("Stats") or table_name == "Base":
+            table = getattr(models, table_name)
+            # Tables of newer Rekordbox versions are missing in older databases
+            if table.__tablename__ not in existing:
                 continue
             if verbose:
                 print(f"Converting table: {table_name}")
-            table = getattr(models, table_name)
             columns = table.columns()
             table_data = list()
             for row in self.query(table).all():
