@@ -9,7 +9,7 @@
 - **db:** **Support the tables Rekordbox 7.3 adds**  
   Trash, Cloud Export, CloudDirectPlay filter and request list tables have models and getters.
   `to_dict` and `to_json` skip them for databases of older versions.
-- **db:** **Add the Beatport and Beatsource FileType codes**
+- **db:** **Add the Beatport, Beatsource and Apple Music FileType codes**
 
 ### Improvements/Bug Fixes
 

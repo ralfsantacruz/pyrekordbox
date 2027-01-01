@@ -214,6 +214,7 @@ class FileType(IntEnum):
     # Streaming tracks, which have a catalog path instead of a file
     BEATPORT = 20
     BEATSOURCE = 21
+    APPLE_MUSIC = 26
 
 
 # -- Base- and Mixin classes -----------------------------------------------------------
